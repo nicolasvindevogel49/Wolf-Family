@@ -19,3 +19,5 @@ async function googlePanel(){
  }catch(e){if(dialog.open)sheet('Agendas connectés','<div class="note">'+esc(e.message)+'</div>');}
 }
 async function googleSync(){if(googleRunning)throw Error('Synchronisation déjà en cours.');googleRunning=true;try{return await googleCall('sync');}finally{googleRunning=false;}}
+
+let googleTimer=null;function queueGoogleSync(delay=500){clearTimeout(googleTimer);googleTimer=setTimeout(async()=>{if(!data||cloudBusy||googleRunning||document.hidden)return;try{const s=await googleCall('status');if(!s.connections?.length)return;const r=await googleSync();if(r.result?.some(x=>x.error||x.conflicts))status('● Google : vérifier les agendas');else{await cloudPull();status('● Google synchronisé');}}catch{status('● Google : synchronisation à vérifier');}},delay);}setInterval(()=>queueGoogleSync(0),60000);window.addEventListener('focus',()=>queueGoogleSync());window.addEventListener('online',()=>queueGoogleSync());document.addEventListener('visibilitychange',()=>{if(!document.hidden)queueGoogleSync()});queueGoogleSync(4000);
