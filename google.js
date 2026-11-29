@@ -1,0 +1,21 @@
+'use strict';
+let googleRunning=false;
+async function googleCall(action,extra={}){
+ const {data:auth,error}=await cloudClient.auth.getSession();if(error||!auth.session)throw Error('Reconnecte-toi à Ensemble.');
+ const response=await fetch(window.ENSEMBLE_CONFIG.url+'/functions/v1/google-calendar-callback',{method:'POST',headers:{Authorization:'Bearer '+auth.session.access_token,apikey:window.ENSEMBLE_CONFIG.publishableKey,'Content-Type':'application/json'},body:JSON.stringify({action,...extra})});
+ const r=await response.json();if(!response.ok||r.error)throw Error(r.error||'Service Google indisponible.');return r;
+}
+async function googlePanel(){
+ sheet('Agendas connectés','<div class="note">Chargement des connexions Google…</div>');
+ try{
+ const r=await googleCall('status');if(!dialog.open)return;
+ const rows=r.connections||[],mine=rows.find(x=>x.mine),parents=data.members.filter(m=>m.role==='parent'),available=parents.filter(m=>!rows.some(x=>x.member_id===m.id&&!x.mine));
+ sheet('Agendas connectés','<div class="note">Google Agenda · synchronisation des rendez-vous personnels simples. Les événements importés seront visibles par les deux parents. Les événements privés, récurrents, invitations et journées entières sont exclus pour le moment.</div><div class="card" style="margin:16px 0">'+parents.map(m=>{let c=rows.find(x=>x.member_id===m.id);return '<div class="memberrow"><span class="swatch" style="--c:'+color(m.color)+'"></span><span class="grow"><b>'+esc(m.name)+'</b><small>'+esc(c?c.calendar_name:'Non connecté')+(c?.last_sync?' · '+esc(new Date(c.last_sync).toLocaleString('fr-BE')):'')+'</small></span><span>'+ (c?'✓':'○')+'</span></div>'}).join('')+'</div><div id="google-result" role="status" style="white-space:pre-wrap;margin:10px 0;color:#6951d6"></div><div style="display:grid;gap:12px">'+(mine?'<button class="primary" id="google-reconnect">Renouveler mon autorisation Google</button><button class="secondary" id="google-disconnect">Déconnecter mon agenda</button>':'<label class="field">Mon profil familial<select id="google-member">'+available.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.name)+'</option>').join('')+'</select></label><button class="primary" id="google-connect" '+(!available.length?'disabled':'')+'>Connecter mon Google Agenda</button>')+(rows.length?'<button class="primary" id="google-sync">Synchroniser les agendas</button>':'')+'</div>');
+ const msg=()=>document.getElementById('google-result');const connect=async(member)=>{try{if(!member)throw Error('Choisis ton profil.');if(!confirm('Les rendez-vous personnels compatibles de ton agenda Google seront partagés avec ta famille. Continuer ?'))return;const x=await googleCall('connect',{member_id:member});const u=new URL(x.url);if(u.origin!=='https://accounts.google.com')throw Error('Adresse Google invalide.');location.assign(u.href);}catch(e){if(msg())msg().textContent=e.message;}};
+ const b=document.getElementById('google-connect');if(b)b.onclick=()=>connect(document.getElementById('google-member').value);
+ const rec=document.getElementById('google-reconnect');if(rec)rec.onclick=()=>connect(mine.member_id);
+ const dis=document.getElementById('google-disconnect');if(dis)dis.onclick=async()=>{if(!confirm('Déconnecter ton agenda ? Les rendez-vous déjà importés restent dans Ensemble.'))return;try{await googleCall('disconnect');await googlePanel();}catch(e){if(msg())msg().textContent=e.message;}};
+ const sy=document.getElementById('google-sync');if(sy)sy.onclick=async()=>{sy.disabled=true;if(msg())msg().textContent='Synchronisation en cours…';try{let out=await googleSync();if(msg())msg().textContent=out.result.map(x=>{let m=data.members.find(m=>m.id===x.member_id);return (m?.name||'Agenda')+' : '+(x.error||x.imported+' importé(s), '+x.exported+' envoyé(s), '+x.updated+' modifié(s), '+x.conflicts+' conflit(s), '+x.skipped+' ignoré(s)');}).join('\n');}catch(e){if(msg())msg().textContent=e.message;}finally{sy.disabled=false;}};
+ }catch(e){if(dialog.open)sheet('Agendas connectés','<div class="note">'+esc(e.message)+'</div>');}
+}
+async function googleSync(){if(googleRunning)throw Error('Synchronisation déjà en cours.');googleRunning=true;try{return await googleCall('sync');}finally{googleRunning=false;}}
