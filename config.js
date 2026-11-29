@@ -1,0 +1,1 @@
+window.ENSEMBLE_CONFIG={url:'https://ahnknuqksgpmsbqfkuls.supabase.co',publishableKey:'sb_publishable_wE0pOc4N05mYUsd_gdvXPQ_mPPlGHld'};
